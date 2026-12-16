@@ -222,6 +222,9 @@ local function applySpecial(val, spec)
 	elseif spec.k == "plus_two_hundred" then
 		val[spec.v].min = val[spec.v].min + 200
 		val[spec.v].max = val[spec.v].max + 200
+	elseif spec.k == "subtract_one" then
+		val[spec.v].min = val[spec.v].min - 1
+		val[spec.v].max = val[spec.v].max - 1
 	elseif spec.k == "reminderstring" or spec.k == "canonical_line" or spec.k == "canonical_stat" then
 	elseif spec.k then
 		ConPrintf("Unknown description function: %s", spec.k)
@@ -299,11 +302,11 @@ return function(stats, scopeName, quality)
 				else
 					return s_format("(%"..v.fmt.."-%"..v.fmt..")", v.min, v.max)
 				end
-			end):gsub("{(%d):(%+?)d}", function(n, fmt)
+			end):gsub("{(%d):([%+%-]?)d}", function(n, fmt)
 				local v = val[tonumber(n)+1]
 				if v.min == v.max then
 					return s_format("%"..fmt..v.fmt, v.min)
-				elseif fmt == "+" then
+				elseif fmt == "+" or fmt == "-" then
 					if v.max < 0 then
 						return s_format("-(%d-%d)", -v.min, -v.max)
 					else

@@ -3,9 +3,8 @@
 -- Active Dexterity skill gems
 -- Skill data (c) Grinding Gear Games
 --
-local skills, mod, flag, skill = ...
-
-
+return function(skills, mod, flag, skill)
+---@cast mod SkillModFunction
 #skill AlchemistsBoonPlayer
 #set AlchemistsBoonPlayer
 #flags area aura
@@ -632,7 +631,10 @@ statMap = {
 #set ToxicDomainPlayer
 #flags
 #mods
-#set ToxicDomainPustuleExplosion
+#skillEnd
+
+#skill ToxicDomainPustulePlayer
+#set ToxicDomainPustulePlayer
 #flags attack area duration
 #mods
 #skillEnd
@@ -669,6 +671,10 @@ statMap = {
 	},
 	["twister_damage_+%_final_per_whirling_slash_stage"] = {
 		mod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "WhirlwindStages" }),
+	},
+	["twister_hit_interval_ms"] = {
+		skill("hitTimeOverride", nil),
+		div = 1000,
 	},
 },
 #mods
@@ -786,3 +792,34 @@ statMap = {
 #flags attack area melee
 #mods
 #skillEnd
+
+#skill BonespearFieldPlayer
+#set BonespearFieldPlayer
+#flags
+#mods
+#set BonespearFieldHazardPlayer
+#flags
+#mods
+#skillEnd
+
+#skill SerpentBearerPlayer
+#set SerpentBearerPlayer
+#flags
+#mods
+#skillEnd
+
+#skill SerpentBearerNovaPlayer
+#set SerpentBearerNovaPlayer
+#flags
+#mods
+#skillEnd
+
+#skill BlazingVortexPlayer
+#set BlazingVortexPlayer
+#flags
+#mods
+#set BlazingVortexNovaPlayer
+#flags
+#mods
+#skillEnd
+end

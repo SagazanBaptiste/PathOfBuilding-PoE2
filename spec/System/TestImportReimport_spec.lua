@@ -86,6 +86,30 @@ describe("TestImportReimport", function()
 		assert.are.equal(fieldValue, srcInstance[fieldName.."Calcs"])
 	end
 
+	it("imports character runes into their Chakra slot", function()
+		build.importTab:ImportItem({
+			inventoryId = "Chakra",
+			x = 2,
+			baseType = "Desert Rune",
+		})
+
+		assert.are.equals("Desert Rune", build.itemsTab.runeSlots["Body Armour Rune #2"]:GetSelValue().name)
+		assert.are.equals("Desert Rune", build.itemsTab.activeItemSet["Body Armour Rune #2"].runeName)
+	end)
+
+	it("clears character runes when replacing imported equipment", function()
+		local slot = build.itemsTab.runeSlots["Helmet Rune #1"]
+		slot:SelByValue("Desert Rune", "name")
+		slot.selFunc(slot.selIndex, slot:GetSelValue())
+		build.importTab.controls.charImportItemsClearItems.state = true
+		build.importTab.controls.charImportItemsClearSkills.state = false
+
+		build.importTab:ImportItemsAndSkills(buildImportPayload({}, {}))
+
+		assert.are.equals("None", slot:GetSelValue().name)
+		assert.are.equals("None", build.itemsTab.activeItemSet["Helmet Rune #1"].runeName)
+	end)
+
 	it("preserves full DPS state and manually disabled gems when reimporting items and skills", function()
 		build.skillsTab:PasteSocketGroup([[
 Slot: Gloves
@@ -157,6 +181,8 @@ Fireball 20/0  1
 		local darkEffigyGroup = build.skillsTab.socketGroupList[1]
 		darkEffigyGroup.includeInFullDPS = true
 		darkEffigyGroup.mainActiveSkill = 2
+		darkEffigyGroup.set1 = false
+		darkEffigyGroup.set3 = false
 		local fireballGroup = build.skillsTab.socketGroupList[2]
 		fireballGroup.enabled = false
 		runCallback("OnFrame")
@@ -184,7 +210,65 @@ Fireball 20/0  1
 		assert.is_not_nil(groupsByGem.Fireball)
 		assert.is_true(groupsByGem["Dark Effigy"].includeInFullDPS)
 		assert.are.equal(2, groupsByGem["Dark Effigy"].mainActiveSkill)
+		assert.is_false(groupsByGem["Dark Effigy"].set1)
+		assert.is_true(groupsByGem["Dark Effigy"].set2)
+		assert.is_false(groupsByGem["Dark Effigy"].set3)
 		assert.is_false(groupsByGem.Fireball.enabled)
+	end)
+
+	it("clears the stale socket group selection when reimporting skills", function()
+		build.skillsTab:PasteSocketGroup([[
+Fireball 20/0  1
+]])
+		runCallback("OnFrame")
+
+		local oldSocketGroup = build.skillsTab.socketGroupList[1]
+		assert.are.equal(oldSocketGroup, build.skillsTab.displayGroup)
+		assert.are.equal(oldSocketGroup, build.skillsTab.controls.groupList.selValue)
+
+		reimportSingleGem("Linen Wraps", "Gloves", "Dark Effigy")
+
+		assert.is_nil(build.skillsTab.displayGroup)
+		assert.is_nil(build.skillsTab.controls.groupList.selIndex)
+		assert.is_nil(build.skillsTab.controls.groupList.selValue)
+		assert.are_not.equal(oldSocketGroup, build.skillsTab.socketGroupList[1])
+	end)
+
+	it("reports unrecognised skills and supports instead of silently skipping them", function()
+		local initialPopupCount = #main.popups
+		reimportSkillsWithOptions("Linen Wraps", "Gloves", {
+			makeGemEntry(false, "Unknown Test Skill", 20, {
+				makeGemEntry(true, "Controlled Destruction", 20),
+				makeGemEntry(true, "Brutality II", 20),
+			}),
+			makeGemEntry(false, "Fireball", 20, {
+				makeGemEntry(true, "Unknown Test Support", 20),
+			}),
+		}, false)
+
+		assert.are.equal(1, #build.skillsTab.socketGroupList)
+		assert.are.equal(1, #build.skillsTab.socketGroupList[1].gemList)
+		assert.are.equal("Fireball", build.skillsTab.socketGroupList[1].gemList[1].nameSpec)
+		assert.is_truthy(build.importTab.charImportStatus:find("2 unrecognised gems were skipped", 1, true))
+
+		assert.are.equal(initialPopupCount + 1, #main.popups)
+		local popupLines = { }
+		for _, control in ipairs(main.popups[1].controls) do
+			table.insert(popupLines, control.label)
+		end
+		assert.is_truthy(table.concat(popupLines, "\n"):find("Unknown Test Skill (and 2 socketed supports)\nUnknown Test Support", 1, true))
+		while #main.popups > initialPopupCount do
+			main:ClosePopup()
+		end
+	end)
+
+	it("keeps the success status when every imported gem is recognised", function()
+		local initialPopupCount = #main.popups
+		reimportSingleGem("Linen Wraps", "Gloves", "Fireball")
+
+		assert.are.equal(1, #build.skillsTab.socketGroupList)
+		assert.is_truthy(build.importTab.charImportStatus:find("successfully imported", 1, true))
+		assert.are.equal(initialPopupCount, #main.popups)
 	end)
 
 	it("imports item socketed jewels using jewel socket order instead of raw socket index", function()
@@ -218,6 +302,187 @@ Fireball 20/0  1
 		assert.is_not_nil(socketedJewel)
 		assert.are.equal("test-import-jewel", socketedJewel.uniqueID)
 		assert.are.equal(0, build.itemsTab.slots["Gloves Jewel Socket 2"].selItemId)
+	end)
+
+	it("resolves imported default attack variants from equipment when weapon requirements are absent", function()
+		for _, case in ipairs({
+			{ false, false, "1HMace" }, -- Unarmed Facebreaker fallback
+			{ "Wooden Club", false, "1HMace" },
+			{ "Wooden Club", "Splintered Tower Shield", "1HMace" },
+			{ "Wooden Club", "Wooden Club", "MaceMace" },
+			{ "Ironwood Greathammer", false, "2HMace" },
+			{ "Hardwood Spear", false, "Spear", "Spear Stab" },
+			{ "Hardwood Spear", "Leather Buckler", "SpearOffHand", "Spear Stab" },
+			{ "Hardwood Spear", "Splintered Tower Shield", "Spear", "Spear Stab" },
+			{ "Hardwood Spear", "Leather Buckler", "SpearOffHand", "Spear Stab", true },
+		}) do
+			newBuild()
+			local equipment = { }
+			if case[5] then table.insert(equipment, makeImportItem("Crude Bow", "Weapon", "bow")) end
+			if case[1] then table.insert(equipment, makeImportItem(case[1], case[5] and "Weapon2" or "Weapon", "main-hand")) end
+			if case[2] then table.insert(equipment, makeImportItem(case[2], case[5] and "Offhand2" or "Offhand", "off-hand")) end
+			local skill = makeGemEntry(false, case[4] or "Mace Strike", 1, { makeGemEntry(true, "Minion Pact I", 1) })
+			build.importTab:ImportItemsAndSkills(buildImportPayload(equipment, { skill }))
+			local group = build.skillsTab.socketGroupList[1]
+			assert.are.equals(case[5] and 3 or case[4] and 2 or 1, #build.skillsTab.socketGroupList) -- Spears also grant Spear Throw.
+			if case[5] then
+				assert.are.equals("Default Attack", group.source)
+				assert.are.equals("Weapon 1 Swap", group.slot)
+			end
+			assert.are.equals("Metadata/Items/Gems/SkillGemPlayerDefault" .. case[3], group.gemList[1].gemData.id)
+			assert.are.equals(2, #group.gemList)
+			assert.are.equals("Minion Pact I", group.gemList[2].nameSpec)
+		end
+	end)
+
+	it("keeps an imported shield equipped with Bringer of Rain and a two-handed mace", function()
+		build.importTab.controls.charImportItemsClearItems.state = true
+		build.importTab.controls.charImportItemsClearSkills.state = true
+
+		local shield = makeImportItem("Glacial Fortress", "Offhand2", "test-import-shield")
+		local weapon = makeImportItem("Ironwood Greathammer", "Weapon2", "test-import-two-handed-mace")
+		local helmet = makeImportItem("Decorated Helm", "Helm", "test-import-bringer-of-rain")
+		helmet.frameType = 3
+		helmet.name = "The Bringer of Rain"
+		helmet.explicitMods = {
+			"You can wield Two-Handed Axes, Maces and Swords in one hand",
+		}
+		local maceStrike = makeGemEntry(false, "Mace Strike", 20)
+		maceStrike.weaponRequirements = {
+			{ name = "", values = { { "[Mace|Two Hand Mace]", 0 } } },
+		}
+
+		build.importTab:ImportItemsAndSkills(buildImportPayload({ shield, weapon, helmet }, { maceStrike }))
+
+		assert.are_not.equal(0, build.itemsTab.slots["Weapon 1 Swap"].selItemId)
+		assert.are_not.equal(0, build.itemsTab.slots["Weapon 2 Swap"].selItemId)
+		assert.are.equal("Metadata/Items/Gems/SkillGemPlayerDefault2HMace", build.skillsTab.socketGroupList[1].gemList[1].gemData.id)
+	end)
+
+	it("imports level-one Spear Throw entries into auto-levelled default attack groups", function()
+		local spear1 = makeImportItem("Soaring Spear", "Weapon", "spear-1")
+		local spear2 = makeImportItem("Grand Spear", "Weapon2", "spear-2")
+		for _, spear in ipairs({ spear1, spear2 }) do
+			spear.grantedSkills = { { name = "Grants Skill", values = { { "Spear Throw", 25 } } } }
+		end
+		local payload = buildImportPayload({ spear1, spear2 }, {
+			makeGemEntry(false, "Spear Throw", 1, { makeGemEntry(true, "Minion Pact I", 1) }),
+			makeGemEntry(false, "Spear Throw", 1),
+		})
+		payload.level = 90
+		build.importTab.controls.charImportItemsClearSkills.state = true
+		for _ = 1, 2 do
+			build.importTab:ImportItemsAndSkills(payload)
+			runCallback("OnFrame")
+			local groups, supports = 0, 0
+			local slots = { }
+			for _, group in ipairs(build.skillsTab.socketGroupList) do
+				if group.gemList[1].skillId == "SpearThrowPlayer" then
+					groups = groups + 1
+					supports = supports + #group.gemList - 1
+					assert.are.equals("Default Attack", group.source)
+					assert.are.equals(20, group.gemList[1].level)
+					slots[group.slot] = true
+				end
+			end
+			assert.are.equals(2, groups)
+			assert.are.equals(1, supports)
+			assert.is_true(slots["Weapon 1"])
+			assert.is_true(slots["Weapon 1 Swap"])
+		end
+	end)
+
+	it("assigns imported skills to their only valid weapon set immediately", function()
+		build.importTab.controls.charImportItemsClearItems.state = true
+		build.importTab.controls.charImportItemsClearSkills.state = true
+
+		build.importTab:ImportItemsAndSkills(buildImportPayload({
+			makeImportItem("Crude Bow", "Weapon", "test-import-bow"),
+		}, {
+			makeGemEntry(false, "Projected Mirage", 20, {
+				makeGemEntry(false, "Ice Shot", 20),
+			}),
+		}))
+
+		local projectedMirage = build.skillsTab.socketGroupList[1]
+		assert.is_true(projectedMirage.set1)
+		assert.is_false(projectedMirage.set2)
+	end)
+
+	it("attaches imported item-granted skills to their generated source group", function()
+		build.importTab.controls.charImportItemsClearItems.state = true
+		build.importTab.controls.charImportItemsClearSkills.state = true
+
+		local sceptre = makeImportItem("Stoic Sceptre", "Offhand")
+		sceptre.explicitMods = { "Grants Skill: Level 20 Azmerian Wolf" }
+		build.importTab:ImportItemsAndSkills(buildImportPayload({ sceptre }, {
+			makeGemEntry(false, "Azmerian Wolf", 20, {
+				makeGemEntry(true, "Feeding Frenzy II", 1),
+			}),
+		}))
+		runCallback("OnFrame")
+
+		local wolfGroups = { }
+		for _, socketGroup in ipairs(build.skillsTab.socketGroupList) do
+			if socketGroup.gemList[1] and socketGroup.gemList[1].nameSpec == "Azmerian Wolf" then
+				table.insert(wolfGroups, socketGroup)
+			end
+		end
+		assert.are.equal(1, #wolfGroups)
+		assert.are.equal("Weapon 2", wolfGroups[1].slot)
+		assert.is_not_nil(wolfGroups[1].sourceItem)
+		assert.is_true(wolfGroups[1].gemList[1].fromItem)
+		assert.are.equal("Feeding Frenzy II", wolfGroups[1].gemList[2].nameSpec)
+	end)
+
+	it("downlevels item-granted skills to meet attribute requirements", function()
+		build.importTab.controls.charImportItemsClearItems.state = true
+		build.importTab.controls.charImportItemsClearSkills.state = true
+		build.configTab.modList:NewMod("Str", "BASE", 98 - build.calcsTab.mainOutput.Str, "Test")
+		build.configTab.modList:NewMod("Int", "BASE", 107 - build.calcsTab.mainOutput.Int, "Test")
+		local sceptre = makeImportItem("Stoic Sceptre", "Offhand")
+		sceptre.explicitMods = { "Grants Skill: Level 19 Discipline" }
+		local payload = buildImportPayload({ sceptre }, {
+			makeGemEntry(false, "Discipline", 19),
+		})
+		payload.level = 94
+		build.importTab:ImportItemsAndSkills(payload)
+		runCallback("OnFrame")
+
+		local discipline = build.skillsTab.socketGroupList[1].gemList[1]
+		assert.are.equal(19, discipline.sourceLevel)
+		assert.are.equal(18, discipline.level)
+	end)
+
+	it("attaches imported auto-levelled tree skills to their generated source group", function()
+		build.importTab.controls.charImportItemsClearItems.state = true
+		build.importTab.controls.charImportItemsClearSkills.state = true
+		build.characterLevel = 94
+		local wildProtectorNode = build.spec.nodes[62743]
+		wildProtectorNode.alloc = true
+		wildProtectorNode.allocMode = 0
+		build.spec.allocNodes[wildProtectorNode.id] = wildProtectorNode
+
+		local payload = buildImportPayload({}, {
+			makeGemEntry(false, "Wild Protector", 20, {
+				makeGemEntry(true, "Feeding Frenzy II", 1),
+			}),
+		})
+		payload.level = 94
+		build.importTab:ImportItemsAndSkills(payload)
+		runCallback("OnFrame")
+
+		local protectorGroups = { }
+		for _, socketGroup in ipairs(build.skillsTab.socketGroupList) do
+			if socketGroup.gemList[1] and socketGroup.gemList[1].nameSpec == "Wild Protector" then
+				table.insert(protectorGroups, socketGroup)
+			end
+		end
+		assert.are.equal(1, #protectorGroups)
+		assert.are.equal(wildProtectorNode, protectorGroups[1].sourceNode)
+		assert.is_true(protectorGroups[1].gemList[1].fromTree)
+		assert.are.equal(20, protectorGroups[1].gemList[1].level)
+		assert.are.equal("Feeding Frenzy II", protectorGroups[1].gemList[2].nameSpec)
 	end)
 
 	it("uses unique database and rune levels when importing unique items from account data", function()

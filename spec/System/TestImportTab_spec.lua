@@ -3,6 +3,21 @@ describe("ImportTab", function()
 		newBuild()
 	end)
 
+	it("downloads a pob.codes build link with a query and fragment", function()
+		local controls = build.importTab.controls
+		controls.importCodeIn:SetText("https://pob.codes/b/Build-ID_01?compareShare=example#skills", true)
+		assert.is_not_nil(build.importTab.importCodeSite)
+
+		local downloadedURL
+		local originalDownloadPage = launch.DownloadPage
+		launch.DownloadPage = function(_, url)
+			downloadedURL = url
+		end
+		controls.importCodeGo.onClick()
+		launch.DownloadPage = originalDownloadPage
+		assert.are.equal("https://api.pob.codes/Build-ID_01/raw", downloadedURL)
+	end)
+
 	it("builds character lists for private Ruthless league names without a Ruthless tree", function()
 		local importTab = build.importTab
 		importTab.lastCharList = {
@@ -93,6 +108,78 @@ describe("ImportTab", function()
 		assert.are.equals(0, importedSpec.nodes[spec.tree.classStartNodeNameMap.Templar].pathDist)
 		assert.True(importedSpec.nodes[templarStartPassive.id].alloc)
 		assert.True(importedSpec.nodes[templarStartPassive.id].connectedToStart)
+	end)
+
+	it("imports the Runic Ward item property and same-named bases", function()
+		build.importTab:ImportItem({
+			id = "runic-ward-test",
+			frameType = 0,
+			name = "",
+			typeLine = "Runeforged Sentinel Greathelm",
+			inventoryId = "Helm",
+			ilvl = 52,
+			properties = { { name = "[Ward|Runic Ward]", values = { { "180", 0 } } } },
+		})
+
+		local item = build.itemsTab.items[build.itemsTab.slots["Helmet"].selItemId]
+		assert.is_truthy(item.raw:match("Runic Ward: 180"))
+
+		build.importTab:ImportItem({
+			id = "two-stone-ring-test",
+			frameType = 2,
+			name = "Doom Loop",
+			typeLine = "Two-Stone Ring",
+			inventoryId = "Ring",
+			ilvl = 60,
+			implicitMods = { "+14% to Cold and Lightning Resistances" },
+		})
+		local ring = build.itemsTab.items[build.itemsTab.slots["Ring 1"].selItemId]
+		assert.are.equals("Metadata/Items/Rings/FourRing13c", ring.base.id)
+	end)
+end)
+
+describe("ImportTab BuildPlanner export option", function()
+	before_each(function()
+		newBuild()
+	end)
+
+	it("defaults to true and persists false and true XML values", function()
+		local importTab = build.importTab
+		local option = importTab.controls.buildPlannerUseGeneratedItemText
+
+		assert.are.equal("Tree", StripEscapes(importTab.controls.buildPlannerTreeLabel.label))
+		assert.are.equal("Skill", StripEscapes(importTab.controls.buildPlannerSkillLabel.label))
+		assert.are.equal("Item", StripEscapes(importTab.controls.buildPlannerItemLabel.label))
+		assert.are.equal("TOPLEFT", option.anchor.point)
+		assert.are.equal(importTab.controls.buildPlannerSpec, option.anchor.other)
+		assert.is_true(option.labelRight)
+		assert.is_true(option.state)
+		local xml = {}
+		importTab:Save(xml)
+		assert.are.equal("true", xml.attrib.useGeneratedItemText)
+
+		importTab:Load({ attrib = { useGeneratedItemText = "false" } })
+		assert.is_false(option.state)
+		importTab:Load({ attrib = { useGeneratedItemText = "true" } })
+		assert.is_true(option.state)
+		importTab:Load({ attrib = {} })
+		assert.is_true(option.state)
+
+		option.state = false
+		importTab:Save(xml)
+		assert.are.equal("false", xml.attrib.useGeneratedItemText)
+	end)
+
+	it("marks the build modified when toggled", function()
+		local option = build.importTab.controls.buildPlannerUseGeneratedItemText
+		build.modFlag = false
+		option.IsShown = function() return true end
+		option.IsMouseOver = function() return true end
+		option:OnKeyDown("LEFTBUTTON")
+		option:OnKeyUp("LEFTBUTTON")
+
+		assert.is_false(option.state)
+		assert.is_true(build.modFlag)
 	end)
 end)
 
