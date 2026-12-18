@@ -1,9 +1,9 @@
 name: Port changes to PoB1
 run-name: "Port PR #${{ github.event.pull_request.number || inputs.pr_number }} - ${{ github.event.pull_request.title || 'Manual dispatch' }}"
 
+# Désactivé (facturation Actions) : plus de lancement automatique, seulement à la main (Actions > Run workflow).
+# Les tests tournent en local au pre-push (.githooks/pre-push ; git config core.hooksPath .githooks).
 on:
-  pull_request_target:
-    types: [closed]
   workflow_dispatch:
     inputs:
       pr_number:

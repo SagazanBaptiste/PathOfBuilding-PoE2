@@ -1,10 +1,7 @@
 name: Push beta branch
-on: 
-  schedule:
-    - cron: '0 0 * * 5'
-  push:
-    branches:
-      - 'master'
+# Désactivé (facturation Actions) : plus de lancement automatique, seulement à la main (Actions > Run workflow).
+# Les tests tournent en local au pre-push (.githooks/pre-push ; git config core.hooksPath .githooks).
+on:
   workflow_dispatch:
 jobs:
   push-beta:

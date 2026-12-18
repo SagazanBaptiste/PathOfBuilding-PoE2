@@ -1,0 +1,13 @@
+#!/bin/sh
+# Tests avant push, à la place de la CI GitHub (désactivée). Activer : git config core.hooksPath .githooks
+# busted local s'il existe (rapide, Linux/macOS/Git Bash), sinon le conteneur de docker-compose.yml.
+# Passer outre : git push --no-verify.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+if command -v busted >/dev/null 2>&1; then
+  busted --lua=luajit
+elif command -v docker >/dev/null 2>&1; then
+  docker compose run --rm busted-tests
+else
+  echo "pre-push : ni busted ni docker, tests non lancés (README, CONTRIBUTING.md > Tests)." >&2
+fi
